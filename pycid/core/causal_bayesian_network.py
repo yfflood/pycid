@@ -199,6 +199,7 @@ class CausalBayesianNetwork(BayesianNetwork):
         variables: Iterable[str],
         context: Dict[str, Outcome],
         intervention: Optional[Dict[str, Outcome]] = None,
+        zero_prob_value: Optional[float] = None,
     ) -> List[float]:
         """Compute the expected value of a real-valued variable for a given context,
         under an optional intervention
@@ -210,8 +211,16 @@ class CausalBayesianNetwork(BayesianNetwork):
         context: Node values to condition upon. A dictionary mapping of node => value.
 
         intervention: Interventions to apply. A dictionary mapping node => value.
+
+        zero_prob_value: Value to return for each variable if context has zero probability.
         """
         factor = self.query(variables, context, intervention=intervention)
+        # Conditional expectations on zero-probability contexts are undefined.
+        # pgmpy may represent these as all-NaN factors, or as zero-mass factors.
+        if np.isnan(factor.values).all() or np.sum(factor.values) == 0:
+            if zero_prob_value is not None:
+                return [zero_prob_value for _ in factor.variables]
+            raise RuntimeError(f"query {variables} | {context} conditions on a zero-probability event")
         factor.normalize()  # make probs add to one
 
         ev = np.array([0.0 for _ in factor.variables])

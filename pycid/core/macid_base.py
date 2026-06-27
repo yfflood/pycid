@@ -394,7 +394,9 @@ class MACIDBase(CausalBayesianNetwork):
             eu = {}
             for d in domain:
                 parent_values[decision] = d
-                eu[d] = sum(copy.expected_value(descendant_utility_nodes, parent_values))
+                # Unreachable decision contexts do not affect expected utility, so
+                # use a neutral fallback while constructing the decision rule.
+                eu[d] = sum(copy.expected_value(descendant_utility_nodes, parent_values, zero_prob_value=0.0))
             return max(eu, key=eu.get)  # type: ignore
 
         self.add_cpds(StochasticFunctionCPD(decision, opt_policy, self, domain=domain, label="opt"))
