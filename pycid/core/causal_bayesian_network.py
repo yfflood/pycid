@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 import networkx as nx
 import numpy as np
 from pgmpy.factors.discrete import TabularCPD
-from pgmpy.inference.ExactInference import BeliefPropagation
+from pgmpy.inference.ExactInference import BeliefPropagation, VariableElimination
 from pgmpy.models import BayesianNetwork
 from pgmpy.sampling import BayesianModelSampling
 
@@ -194,6 +194,23 @@ class CausalBayesianNetwork(BayesianNetwork):
             new_dist[intervention[variable]] = 1
             self.model[variable] = new_dist
 
+    def _context_has_zero_probability(
+        self, context: Dict[str, Outcome], intervention: Optional[Dict[str, Outcome]] = None
+    ) -> bool:
+        """Return whether the conditioning context has probability zero."""
+        if not context:
+            return False
+
+        cbn = self.copy()
+        if intervention:
+            cbn.intervene(intervention)
+
+        # Test event probability without conditioning on the event. Decision
+        # domains still provide valid CPDs for this diagnostic check.
+        factor = VariableElimination(cbn).query(list(context), show_progress=False)
+        index = tuple(factor.state_names[variable].index(context[variable]) for variable in factor.variables)
+        return bool(factor.values[index] == 0)
+
     def expected_value(
         self,
         variables: Iterable[str],
@@ -216,8 +233,8 @@ class CausalBayesianNetwork(BayesianNetwork):
         """
         factor = self.query(variables, context, intervention=intervention)
         # Conditional expectations on zero-probability contexts are undefined.
-        # pgmpy may represent these as all-NaN factors, or as zero-mass factors.
-        if np.isnan(factor.values).all() or np.sum(factor.values) == 0:
+        # Confirm that cause directly, instead of treating every NaN as this case.
+        if np.isnan(factor.values).all() and self._context_has_zero_probability(context, intervention):
             if zero_prob_value is not None:
                 return [zero_prob_value for _ in factor.variables]
             raise RuntimeError(f"query {variables} | {context} conditions on a zero-probability event")
